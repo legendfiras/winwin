@@ -9,7 +9,8 @@ import QuantitySelector from '@/components/QuantitySelector';
 import EmptyState from '@/components/EmptyState';
 import { useCart } from '@/lib/cart';
 import { getCustomer, isCardActive } from '@/lib/customerAuth';
-import { categoryLabel, productCategoryList, productTags } from '@/lib/categories';
+import { categoryPathLabel, productCategoryList, productTags } from '@/lib/categories';
+import { isComingSoon } from '@/lib/comingSoon';
 import { canRedeemProduct, formatPoints, pointsForPurchaseUsd, productPointsCost } from '@/lib/pointsTiers';
 import { openRedeemWhatsApp, redeemProductRequest } from '@/lib/redeemProduct';
 import { productImageSrc, productImageFallback } from '@/lib/productImage';
@@ -45,7 +46,8 @@ export default function Product() {
     queryFn: () => store.products.get(id),
     enabled: Boolean(id),
   });
-  const inStock = product && product.in_stock !== false;
+  const comingSoon = isComingSoon(product);
+  const inStock = product && !comingSoon && product.in_stock !== false;
   const earnPoints = product ? pointsForPurchaseUsd(product.price, earn) : 0;
   const redeemCost = product ? productPointsCost(product) : 0;
   const canRedeem = product ? canRedeemProduct(product, customer) : false;
@@ -122,7 +124,7 @@ export default function Product() {
                     <li aria-hidden="true">/</li>
                     <li>
                       <Link to={`/?cat=${product.category}`} className="hover:text-primary">
-                        {categoryLabel(product.category)}
+                        {categoryPathLabel(product.category)}
                       </Link>
                     </li>
                   </>
@@ -146,9 +148,9 @@ export default function Product() {
                 ) : (
                   <span className="text-muted-foreground">No photo</span>
                 )}
-                {!inStock ? (
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/50">
-                    <span className="font-heading text-xl font-bold text-white">Out of stock</span>
+                {comingSoon || !inStock ? (
+                  <div className={`absolute inset-0 flex items-center justify-center ${comingSoon ? 'bg-[#4b0d1a]/75' : 'bg-black/50'}`}>
+                    <span className="font-heading text-xl font-bold text-white">{comingSoon ? 'Coming soon' : 'Out of stock'}</span>
                   </div>
                 ) : null}
               </div>
@@ -157,7 +159,7 @@ export default function Product() {
                 <div className="flex flex-wrap gap-2">
                   {productCategoryList(product).map((key) => (
                     <Link key={key} to={`/?cat=${key}`} className="rounded-full bg-secondary px-3 py-1 text-xs font-medium uppercase tracking-wide hover:text-primary">
-                      {categoryLabel(key)}
+                      {categoryPathLabel(key)}
                     </Link>
                   ))}
                 </div>
@@ -169,41 +171,49 @@ export default function Product() {
                   </div>
                 )}
                 <h1 className="text-h1 leading-tight">{product.name}</h1>
-                <PriceDisplay price={product.price} hasCard={hasCard} />
-                <ProductPointsInfo product={product} customer={customer} />
-                {earnPoints > 0 ? (
+                {comingSoon ? (
+                  <p className="font-heading text-3xl font-bold text-primary">Coming soon</p>
+                ) : (
+                  <>
+                    <PriceDisplay price={product.price} hasCard={hasCard} />
+                    <ProductPointsInfo product={product} customer={customer} />
+                  </>
+                )}
+                {!comingSoon && earnPoints > 0 ? (
                   <p className="text-sm text-muted-foreground">
                     {customer
                       ? `Earn +${earnPoints} pts when you buy this (orders of $${earn.minUsd}+).`
                       : `Earn +${earnPoints} pts on this purchase when you sign in (orders of $${earn.minUsd}+).`}
                   </p>
-                ) : (
+                ) : !comingSoon ? (
                   <p className="text-sm text-muted-foreground">
                     Point rewards start on purchases of ${earn.minUsd} or more.
                   </p>
-                )}
+                ) : null}
 
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Truck className="h-4 w-4 text-primary" />
-                  {inStock ? 'In stock' : 'Out of stock'}
+                  {comingSoon ? 'Coming soon' : inStock ? 'In stock' : 'Out of stock'}
                   {hasCard ? ' · Free delivery with WinWin' : ' · Free delivery with WinWin Card'}
                 </p>
 
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-sm font-medium">Quantity</span>
-                  <QuantitySelector value={qty} onChange={setQty} disabled={!inStock} />
-                </div>
+                {!comingSoon ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="text-sm font-medium">Quantity</span>
+                    <QuantitySelector value={qty} onChange={setQty} disabled={!inStock} />
+                  </div>
+                ) : null}
 
                 <Button
                   size="lg"
                   className="h-12 w-full rounded-[10px] text-base font-heading"
                   onClick={handleAdd}
-                  disabled={!inStock}
+                  disabled={!inStock || comingSoon}
                 >
                   <ShoppingCart className="h-5 w-5" />
-                  {inStock ? 'Add to Cart' : 'Out of stock'}
+                  {comingSoon ? 'Coming soon' : inStock ? 'Add to Cart' : 'Out of stock'}
                 </Button>
-                {canRedeem ? (
+                {comingSoon ? null : canRedeem ? (
                   <Button
                     type="button"
                     size="lg"

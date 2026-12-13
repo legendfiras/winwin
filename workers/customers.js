@@ -24,7 +24,7 @@ import { membershipExpiryDay, membershipExpiryIso } from '../src/lib/membershipT
 const SIGNUP_POINTS = 10;
 const DAILY_POINTS = 2;
 const SESSION_DAYS = 30;
-const RESET_MINUTES = 30;
+const RESET_HOURS = 24;
 const PBKDF2_ITERS = 100000;
 const RESET_REQUEST_MESSAGE = 'If an account exists for this email, a password reset link has been sent.';
 const EMAIL_TIMEOUT_MS = 8000;
@@ -58,12 +58,6 @@ function addDaysIso(days) {
 function addHoursIso(hours) {
   const d = new Date();
   d.setTime(d.getTime() + hours * 60 * 60 * 1000);
-  return d.toISOString();
-}
-
-function addMinutesIso(minutes) {
-  const d = new Date();
-  d.setTime(d.getTime() + minutes * 60 * 1000);
   return d.toISOString();
 }
 
@@ -535,7 +529,7 @@ We received a request to reset your WinWin password.
 
 Reset your password: ${link}
 
-This secure link expires in 30 minutes and can only be used once.
+This secure link expires in ${RESET_HOURS} hours and can only be used once.
 
 If you did not request a password reset, you can safely ignore this email. Your password will not change.
 
@@ -564,7 +558,7 @@ The WinWin team`;
                     </td>
                   </tr>
                 </table>
-                <p style="margin:0 0 14px;font-size:14px;line-height:23px;color:#6f625b;"><strong style="color:#321a19;">This link expires in 30 minutes</strong> and can only be used once.</p>
+                <p style="margin:0 0 14px;font-size:14px;line-height:23px;color:#6f625b;"><strong style="color:#321a19;">This link expires in ${RESET_HOURS} hours</strong> and can only be used once.</p>
                 <p style="margin:0;font-size:14px;line-height:23px;color:#81776e;">If you did not request a password reset, you can safely ignore this email. Your password will not change.</p>
               </td>
             </tr>
@@ -605,7 +599,7 @@ The WinWin team`;
 async function issueResetToken(env, customer, options = {}) {
   const raw = randomToken();
   const reset_token_hash = await sha256(raw);
-  const reset_expires_at = addMinutesIso(RESET_MINUTES);
+  const reset_expires_at = addHoursIso(RESET_HOURS);
   const auth = await getAuth(env, customer.id);
   const previousReset = auth
     ? {

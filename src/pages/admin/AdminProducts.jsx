@@ -12,7 +12,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { pointsPriceFromUsd, formatPoints } from '@/lib/pointsTiers';
-import { ADMIN_CATEGORIES, categoryLabel, productCategoryList, productTags } from '@/lib/categories';
+import { NAV_CATEGORY_GROUPS, categoryLabel, categoryPathLabel, productCategoryList, productTags } from '@/lib/categories';
+import { isComingSoon } from '@/lib/comingSoon';
 import { productImageSrc, productImageFallback } from '@/lib/productImage';
 import { uploadErrorMessage } from '@/lib/uploadError';
 import { fileToWebp } from '@/lib/fileToWebp';
@@ -27,6 +28,7 @@ const emptyProduct = {
   tags: [],
   image_url: '',
   in_stock: true,
+  coming_soon: false,
 };
 
 export default function AdminProducts() {
@@ -85,7 +87,8 @@ export default function AdminProducts() {
       categories,
       tags: productTags(p),
       image_url: p.image_url || '',
-      in_stock: p.in_stock !== false,
+      in_stock: p.in_stock !== false && !isComingSoon(p),
+      coming_soon: isComingSoon(p),
     });
     setDialogOpen(true);
   }
@@ -137,8 +140,11 @@ export default function AdminProducts() {
 
   function handleSave(e) {
     e.preventDefault();
+    const comingSoon = Boolean(form.coming_soon);
     const payload = {
       ...form,
+      coming_soon: comingSoon,
+      in_stock: comingSoon ? false : form.in_stock,
       points_price: pointsPriceFromUsd(form.price),
     };
     if (editing) {
@@ -178,14 +184,21 @@ export default function AdminProducts() {
               <div className="flex justify-between items-start">
                 <div>
                   <h3 className="font-heading font-semibold">{p.name}</h3>
-                  <p className="text-sm text-muted-foreground">{productCategoryList(p).map(categoryLabel).join(' · ')}</p>
+                  <p className="text-sm text-muted-foreground">{productCategoryList(p).map(categoryPathLabel).join(' · ')}</p>
+                  {isComingSoon(p) ? <p className="text-xs font-medium text-primary">Coming soon</p> : null}
                   {productTags(p).length > 0 && (
                     <p className="text-xs text-muted-foreground">{productTags(p).join(' · ')}</p>
                   )}
                 </div>
                 <div className="text-right">
-                  <span className="font-bold text-primary">${p.price}</span>
-                  <p className="text-xs text-muted-foreground">{formatPoints(p.points_price || pointsPriceFromUsd(p.price))}</p>
+                  {isComingSoon(p) ? (
+                    <span className="font-bold text-primary">Coming soon</span>
+                  ) : (
+                    <>
+                      <span className="font-bold text-primary">${p.price}</span>
+                      <p className="text-xs text-muted-foreground">{formatPoints(p.points_price || pointsPriceFromUsd(p.price))}</p>
+                    </>
+                  )}
                 </div>
               </div>
               <div className="flex gap-2">
@@ -218,7 +231,7 @@ export default function AdminProducts() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <Label>Price ($)</Label>
-                <Input type="number" step="0.01" value={form.price} onChange={e => setForm({...form, price: parseFloat(e.target.value) || 0})} required />
+                <Input type="number" step="0.01" min="0" value={form.price} onChange={e => setForm({...form, price: parseFloat(e.target.value) || 0})} required={!form.coming_soon} />
               </div>
               <div>
                 <Label>Points Price (auto: $1 = 100 pts)</Label>
@@ -226,22 +239,30 @@ export default function AdminProducts() {
               </div>
             </div>
             <div>
-              <Label>Categories</Label>
-              <p className="mb-2 text-xs text-muted-foreground">A product can belong to more than one category.</p>
-              <div className="flex flex-wrap gap-2">
-                {ADMIN_CATEGORIES.map((category) => {
-                  const on = (form.categories || []).includes(category.key);
-                  return (
-                    <button
-                      key={category.key}
-                      type="button"
-                      onClick={() => toggleCategory(category.key)}
-                      className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-[#9F1D35] bg-[#9F1D35] text-white' : 'border-border bg-white'}`}
-                    >
-                      {category.label}
-                    </button>
-                  );
-                })}
+              <Label>Categories and subcategories</Label>
+              <p className="mb-2 text-xs text-muted-foreground">Pick a subcategory under its category. A product can belong to more than one.</p>
+              <p className="mb-3 text-sm">Labeled as: {(form.categories || []).map(categoryPathLabel).join(' · ')}</p>
+              <div className="space-y-3">
+                {NAV_CATEGORY_GROUPS.map((group) => (
+                  <div key={group.key}>
+                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.label}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {group.items.map((category) => {
+                        const on = (form.categories || []).includes(category.key);
+                        return (
+                          <button
+                            key={category.key}
+                            type="button"
+                            onClick={() => toggleCategory(category.key)}
+                            className={`rounded-full border px-3 py-1 text-sm ${on ? 'border-[#9F1D35] bg-[#9F1D35] text-white' : 'border-border bg-white'}`}
+                          >
+                            {category.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
             <div>
@@ -300,7 +321,18 @@ export default function AdminProducts() {
               )}
             </div>
             <div className="flex items-center gap-2">
-              <Switch checked={form.in_stock} onCheckedChange={v => setForm({...form, in_stock: v})} />
+              <Switch
+                checked={Boolean(form.coming_soon)}
+                onCheckedChange={(v) => setForm({ ...form, coming_soon: v, in_stock: v ? false : form.in_stock })}
+              />
+              <Label>Coming soon</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Switch
+                checked={Boolean(form.in_stock) && !form.coming_soon}
+                disabled={Boolean(form.coming_soon)}
+                onCheckedChange={(v) => setForm({ ...form, in_stock: v, coming_soon: v ? false : form.coming_soon })}
+              />
               <Label>In Stock</Label>
             </div>
             <Button type="submit" className="w-full" disabled={createMut.isPending || updateMut.isPending}>

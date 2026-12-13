@@ -1,3 +1,5 @@
+import { isComingSoon } from './comingSoon.js';
+
 export const POINTS_EARN_PER_USD_KEY = 'points_earn_per_usd';
 export const POINTS_EARN_MIN_USD_KEY = 'points_earn_min_usd';
 export const DEFAULT_POINTS_EARN_PER_USD = 1;
@@ -39,7 +41,7 @@ export function productPointsCost(product) {
 export function canRedeemProduct(product, customer) {
   const cost = productPointsCost(product);
   const points = Number(customer?.points) || 0;
-  return Boolean(customer) && product?.in_stock !== false && cost > 0 && points >= cost;
+  return Boolean(customer) && product?.in_stock !== false && !isComingSoon(product) && cost > 0 && points >= cost;
 }
 
 export function pointsShortfall(product, customer) {

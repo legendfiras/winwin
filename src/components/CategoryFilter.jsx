@@ -34,6 +34,12 @@ export default function CategoryFilter({ active, onChange, counts = null }) {
           {cat.label}
         </Chip>
       ))}
+      <Chip
+        active={active === 'coming_soon'}
+        onClick={() => onChange(active === 'coming_soon' ? '' : 'coming_soon')}
+      >
+        Coming soon
+      </Chip>
     </div>
   );
 }

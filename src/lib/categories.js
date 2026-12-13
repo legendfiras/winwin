@@ -1,3 +1,5 @@
+import { isComingSoon } from './comingSoon.js';
+
 export const PRODUCTS_PER_PAGE = 30;
 
 export const CATEGORY_LABELS = {
@@ -11,6 +13,7 @@ export const CATEGORY_LABELS = {
   fans: 'Fans',
   shavers: 'Shavers',
   hair_care: 'Hair Care',
+  coming_soon: 'Coming soon',
 };
 
 export const CANONICAL_CATEGORIES = [
@@ -150,6 +153,18 @@ export function resolveProductCategory(product) {
   return normalizeCategory(product?.category);
 }
 
+export function categoryGroupFor(key) {
+  const canonical = normalizeCategory(key);
+  return NAV_CATEGORY_GROUPS.find((group) => group.items.some((item) => item.key === canonical)) || null;
+}
+
+export function categoryPathLabel(key) {
+  const sub = categoryLabel(key);
+  const group = categoryGroupFor(key);
+  if (!group || group.label.toLowerCase() === sub.toLowerCase()) return sub;
+  return `${group.label} · ${sub}`;
+}
+
 export function categoryLabel(key) {
   if (!key) return '';
   const canonical = normalizeCategory(key);
@@ -226,6 +241,7 @@ export function sanitizeProductMeta(input) {
 }
 
 export function productMatchesCategory(product, filterKey) {
+  if (filterKey === 'coming_soon') return isComingSoon(product);
   const keys = categoryKeysForFilter(filterKey);
   if (!keys) return true;
   return productCategoryList(product).some((key) => keys.includes(key) || keys.includes(normalizeCategory(key)));

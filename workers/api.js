@@ -29,6 +29,7 @@ import {
   parseEarnSettings,
   pointsForPurchaseUsd,
 } from '../src/lib/pointsTiers.js';
+import { isComingSoon } from '../src/lib/comingSoon.js';
 
 const MIME = {
   '.jpg': 'image/jpeg',
@@ -93,9 +94,19 @@ function productFromRow(row) {
     categories,
     tags: productTags(row),
     in_stock: Boolean(row.in_stock),
+    coming_soon: isComingSoon(row),
     price: Number(row.price) || 0,
     points_price: Number(row.points_price) || 0,
   };
+}
+
+function stockFlags(body) {
+  const explicit = body?.coming_soon === true || body?.coming_soon === 1 || body?.coming_soon === '1';
+  const explicitOff = body?.coming_soon === false || body?.coming_soon === 0 || body?.coming_soon === '0';
+  const unpricedOut = (body?.in_stock === false || body?.in_stock === 0) && (Number(body?.price) || 0) <= 0;
+  const comingSoon = explicit || (!explicitOff && unpricedOut);
+  const inStock = comingSoon ? 0 : (body?.in_stock === false || body?.in_stock === 0 ? 0 : 1);
+  return { comingSoon: comingSoon ? 1 : 0, inStock };
 }
 
 function mimeFor(filename) {
@@ -273,6 +284,7 @@ async function submitCheckout(env, body) {
     const product = products.get(id);
     const qty = qtyById.get(id);
     if (!product) return json({ error: 'A product in your cart is no longer available' }, 400);
+    if (product.coming_soon) return json({ error: `${product.name} is coming soon` }, 400);
     if (product.in_stock === false) return json({ error: `${product.name} is out of stock` }, 400);
     const unit = Number(product.price) || 0;
     const line = roundMoney(unit * qty);
@@ -541,13 +553,14 @@ async function ensureSettings(env) {
 async function upsertProducts(env, products) {
   if (!Array.isArray(products) || products.length === 0) return;
   const stmt = env.DB.prepare(
-    `INSERT OR REPLACE INTO products (id, name, description, price, points_price, category, categories, tags, image_url, in_stock, created_date, updated_date)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR REPLACE INTO products (id, name, description, price, points_price, category, categories, tags, image_url, in_stock, coming_soon, created_date, updated_date)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const batch = products
     .filter((p) => p && p.id && p.name)
     .map((p) => {
       const meta = sanitizeProductMeta(p);
+      const stock = stockFlags(p);
       return stmt.bind(
         p.id,
         p.name,
@@ -558,7 +571,8 @@ async function upsertProducts(env, products) {
         JSON.stringify(meta.categories),
         JSON.stringify(meta.tags),
         p.image_url || '',
-        p.in_stock === false ? 0 : 1,
+        stock.inStock,
+        stock.comingSoon,
         p.created_date || nowIso(),
         p.updated_date || p.created_date || nowIso(),
       );
@@ -578,12 +592,33 @@ async function ensureProductIndexes(env) {
   for (const sql of [
     'ALTER TABLE products ADD COLUMN categories TEXT',
     'ALTER TABLE products ADD COLUMN tags TEXT',
+    'ALTER TABLE products ADD COLUMN coming_soon INTEGER NOT NULL DEFAULT 0',
   ]) {
     try {
       await env.DB.prepare(sql).run();
     } catch {
       /* column already exists */
     }
+  }
+  await backfillComingSoon(env);
+}
+
+async function backfillComingSoon(env) {
+  const key = 'coming_soon_backfill';
+  const row = await env.DB.prepare('SELECT setting_value FROM settings WHERE setting_key = ?').bind(key).first();
+  if (row?.setting_value === 'v1') return;
+  await env.DB.prepare(
+    `UPDATE products SET coming_soon = 1
+     WHERE IFNULL(coming_soon, 0) = 0
+       AND IFNULL(in_stock, 0) = 0
+       AND IFNULL(price, 0) <= 0`,
+  ).run();
+  if (row) {
+    await env.DB.prepare('UPDATE settings SET setting_value = ? WHERE setting_key = ?').bind('v1', key).run();
+  } else {
+    await env.DB.prepare('INSERT INTO settings (setting_key, setting_value, id) VALUES (?, ?, ?)')
+      .bind(key, 'v1', randomId())
+      .run();
   }
 }
 
@@ -655,7 +690,9 @@ async function listProductsPaged(env, url) {
   const where = [];
   const binds = [];
 
-  if (keys?.length) {
+  if (cat === 'coming_soon') {
+    where.push('coming_soon = 1');
+  } else if (keys?.length) {
     const safeKeys = keys.filter((key) => /^[a-z0-9_]+$/.test(key));
     if (safeKeys.length) {
       const parts = [`category IN (${safeKeys.map(() => '?').join(',')})`];
@@ -837,9 +874,10 @@ async function handleApi(request, env) {
     const id = body.id || randomId();
     const created = body.created_date || nowIso();
     const meta = sanitizeProductMeta(body);
+    const stock = stockFlags(body);
     await env.DB.prepare(
-      `INSERT INTO products (id, name, description, price, points_price, category, categories, tags, image_url, in_stock, created_date, updated_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO products (id, name, description, price, points_price, category, categories, tags, image_url, in_stock, coming_soon, created_date, updated_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
       .bind(
         id,
@@ -851,7 +889,8 @@ async function handleApi(request, env) {
         JSON.stringify(meta.categories),
         JSON.stringify(meta.tags),
         body.image_url || '',
-        body.in_stock === false ? 0 : 1,
+        stock.inStock,
+        stock.comingSoon,
         created,
         nowIso(),
       )
@@ -876,8 +915,9 @@ async function handleApi(request, env) {
     if (!current) return json({ error: 'not found' }, 404);
     const next = { ...current, ...body, id, updated_date: nowIso() };
     const meta = sanitizeProductMeta(next);
+    const stock = stockFlags(next);
     await env.DB.prepare(
-      `UPDATE products SET name=?, description=?, price=?, points_price=?, category=?, categories=?, tags=?, image_url=?, in_stock=?, updated_date=?
+      `UPDATE products SET name=?, description=?, price=?, points_price=?, category=?, categories=?, tags=?, image_url=?, in_stock=?, coming_soon=?, updated_date=?
        WHERE id=?`,
     )
       .bind(
@@ -889,7 +929,8 @@ async function handleApi(request, env) {
         JSON.stringify(meta.categories),
         JSON.stringify(meta.tags),
         next.image_url || '',
-        next.in_stock === false || next.in_stock === 0 ? 0 : 1,
+        stock.inStock,
+        stock.comingSoon,
         next.updated_date,
         id,
       )

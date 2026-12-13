@@ -4,6 +4,7 @@ import { Search, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { store, asProducts } from '@/api/store';
 import { formatMoney } from '@/lib/pricing';
+import { isComingSoon } from '@/lib/comingSoon';
 import { productImageSrc, productImageFallback } from '@/lib/productImage';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { Button } from '@/components/ui/button';
@@ -86,7 +87,7 @@ export default function HeaderSearch() {
                       ) : null}
                     </div>
                     <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{product.name}</span>
-                    <span className="text-sm font-semibold tabular-nums">{formatMoney(product.price)}</span>
+                    <span className="text-sm font-semibold tabular-nums">{isComingSoon(product) ? 'Coming soon' : formatMoney(product.price)}</span>
                   </Link>
                 </li>
               ))}

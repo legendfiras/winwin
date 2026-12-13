@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { isComingSoon } from './comingSoon';
 
 const CART_KEY = 'winwin_cart';
 const CartContext = createContext(null);
@@ -27,7 +28,7 @@ export function CartProvider({ children }) {
 
   const api = useMemo(() => {
     const addItem = (product, qty = 1) => {
-      if (!product?.id || product.in_stock === false) return;
+      if (!product?.id || product.in_stock === false || isComingSoon(product)) return;
       const addQty = Math.max(1, Number(qty) || 1);
       setItems((current) => {
         const existing = current.find((item) => item.id === product.id);
